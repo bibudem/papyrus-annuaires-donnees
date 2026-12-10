@@ -43,6 +43,7 @@ from datetime import datetime
 from synchro_profs_papyrus import (
     BASE_URL_PAR_DEFAUT,
     CHAMP_COURRIEL,
+    CHAMP_FONCTION,
     CHAMP_NOM,
     CHAMP_PRENOM,
     CHAMP_STATUT,
@@ -191,6 +192,11 @@ def indexer_fiches(items):
     return par_courriel, par_nom
 
 
+def fiches_rattachees(dossiers, par_courriel):
+    """uuid des fiches trouvées par le courriel d'au moins un dossier."""
+    return {item["uuid"] for d in dossiers if d.courriel for item in par_courriel.get(d.courriel, [])}
+
+
 def decrire_fiche(item):
     """« courriel (statut, uuid) » d'une fiche, pour le journal."""
     courriels = ", ".join(valeurs_du_champ(item, CHAMP_COURRIEL)) or "sans courriel"
@@ -228,8 +234,7 @@ def apparier(dossiers, par_courriel, par_nom, inclure_inactifs):
     Le nom ne sert jamais à rattacher, seulement à signaler une incohérence."""
     # Une fiche déjà rattachée par le courriel d'un autre dossier a sa photo :
     # un homonyme (ex. deux « Lavoie, Marc ») ne doit pas être signalé contre elle.
-    deja_rattachees = {item["uuid"] for d in dossiers if d.courriel
-                       for item in par_courriel.get(d.courriel, [])}
+    deja_rattachees = fiches_rattachees(dossiers, par_courriel)
     a_traiter = []
     sautes = {motif: [] for motif in MOTIFS_SAUT}
     for dossier in dossiers:
@@ -377,6 +382,63 @@ def afficher_resume(compteurs, sautes, noms_differents, appliquer):
         LOG.info("Mode simulation : rien n'a été écrit dans DSpace. Relance avec --apply pour appliquer.")
 
 
+def fiches_sans_dossier(items, dossiers, par_courriel, inclure_inactifs):
+    """Fiches Papyrus qu'aucun dossier de l'archive ne vise par le courriel,
+    triées par nom. Retourne des (fiche, remarque) : la remarque signale un
+    dossier au même nom, soit à corriger (son courriel ne trouve aucune fiche),
+    soit homonyme (il a déjà donné sa photo à une autre fiche)."""
+    rattachees = fiches_rattachees(dossiers, par_courriel)
+    dossiers_par_nom = {}
+    for d in dossiers:
+        dossiers_par_nom.setdefault(cle_nom(d.nom, d.prenom), []).append(d)
+
+    def remarque_pour(d):
+        if d.courriel in par_courriel:
+            return f"homonyme probable : dossier {d.code} déjà utilisé pour la fiche {d.courriel}"
+        return f"courriel à corriger : dossier {d.code} au même nom, courriel {d.courriel or 'absent'}"
+
+    resultat = []
+    for item in items:
+        if item["uuid"] in rattachees:
+            continue
+        if not inclure_inactifs and VALEUR_STATUT_INACTIF in valeurs_du_champ(item, CHAMP_STATUT):
+            continue
+        homonymes = [d for nom in valeurs_du_champ(item, CHAMP_NOM)
+                     for prenom in valeurs_du_champ(item, CHAMP_PRENOM)
+                     for d in dossiers_par_nom.get(cle_nom(nom, prenom), [])]
+        remarque = "; ".join(remarque_pour(d) for d in homonymes)
+        resultat.append((item, remarque))
+    return sorted(resultat, key=lambda f: sans_accents(nom_de_la_fiche(f[0])))
+
+
+def rapporter_fiches_sans_dossier(fiches):
+    """Total dans la console, détail dans le .log et dans un fichier Excel (logs/)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    chemin = os.path.join(DOSSIER_LOGS, f"fiches_sans_photo_{datetime.now():%Y%m%d_%H%M%S}.xlsx")
+    entetes = ["Nom", "Prénom", "Courriel", "Statut", "Fonction", "UUID", "Remarque"]
+    classeur = Workbook()
+    feuille = classeur.active
+    feuille.title = "Fiches sans photo"
+    feuille.append(entetes)
+    for item, remarque in fiches:
+        ligne = [" ".join(valeurs_du_champ(item, CHAMP_NOM)), " ".join(valeurs_du_champ(item, CHAMP_PRENOM)),
+                 ", ".join(valeurs_du_champ(item, CHAMP_COURRIEL)), ", ".join(valeurs_du_champ(item, CHAMP_STATUT)),
+                 " | ".join(valeurs_du_champ(item, CHAMP_FONCTION)), item.get("uuid", ""), remarque]
+        feuille.append(ligne)
+        LOG.debug(f"[SANS DOSSIER] {nom_de_la_fiche(item)} <{ligne[2] or 'sans courriel'}>"
+                  f"{' — ' + remarque if remarque else ''}")
+    for cellule in feuille[1]:
+        cellule.font = Font(bold=True)
+    feuille.freeze_panes = "A2"
+    feuille.auto_filter.ref = feuille.dimensions
+    for colonne, largeur in zip("ABCDEFG", (22, 20, 38, 10, 45, 38, 60)):
+        feuille.column_dimensions[colonne].width = largeur
+    classeur.save(chemin)
+    LOG.info(f"Rapport des {len(fiches)} fiche(s) Papyrus sans dossier dans l'archive photo : {chemin}")
+
+
 def afficher_bilan(compteurs, nb_dossiers, nb_rattaches, nb_fiches, appliquer, limite):
     """Combien de dossiers de photos ont mis à jour combien de fiches Papyrus."""
     nb_maj = compteurs["ajoutee"] + compteurs["remplacee"]
@@ -431,6 +493,9 @@ def analyser_arguments():
     parser.add_argument("--csv-logs", action="store_true",
                         help="Écrit aussi les dossiers sans fiche dans Papyrus dans "
                              "logs/photos_sans_fiche_<date>.csv (codesim, nom, prénom, courriel, idsadvr)")
+    parser.add_argument("--rapport-nonphoto-prof", action="store_true",
+                        help="Liste les fiches Papyrus qui n'ont aucun dossier dans l'archive (total dans "
+                             "le résumé, détail dans le .log et dans logs/fiches_sans_photo_<date>.xlsx)")
     parser.add_argument("--log-file", metavar="FICHIER.log",
                         help="Chemin du fichier de journal (par défaut : horodaté, dans logs/)")
     parser.add_argument("--verbose", action="store_true",
@@ -467,7 +532,8 @@ def executer(args):
             return CODE_SORTIE_ERREUR_FATALE
 
         items = client.lister_items_de_la_collection(collection_uuid)
-        a_traiter, sautes = apparier(dossiers, *indexer_fiches(items), args.inclure_inactifs)
+        par_courriel, par_nom = indexer_fiches(items)
+        a_traiter, sautes = apparier(dossiers, par_courriel, par_nom, args.inclure_inactifs)
         # Compté avant --limit : dossiers dont le courriel a trouvé sa fiche.
         nb_rattaches = len(a_traiter) + len(sautes["inactif"])
         if args.limit is not None:
@@ -512,6 +578,8 @@ def executer(args):
 
     if args.csv_logs:
         extraire_sans_fiche([dossier for dossier, _ in sautes["fiche_introuvable"]])
+    if args.rapport_nonphoto_prof:
+        rapporter_fiches_sans_dossier(fiches_sans_dossier(items, dossiers, par_courriel, args.inclure_inactifs))
     afficher_resume(compteurs, sautes, noms_differents, args.apply)
     afficher_bilan(compteurs, len(dossiers), nb_rattaches, len(items), args.apply, args.limit)
 

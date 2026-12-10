@@ -27,6 +27,7 @@ papyrus-annuaires-donnees/
 ├── synchro_profs_papyrus.py
 ├── enrichir_orcid_papyrus.py
 ├── photos_papyrus.py
+├── fonctions_normalisees_papyrus.py
 ├── .env.example   # modèle pour créer votre .env
 ├── outils/
 │   └── extraire_professeurs.py
@@ -274,6 +275,13 @@ chercheurs/<codesim>/photoOfficiellePetite.jpg  ignorée (trop petite)
 - Avec `--csv-logs`, les dossiers **sans fiche dans Papyrus** sont aussi écrits
   dans `logs/photos_sans_fiche_<date>.csv` (codesim, nom, prénom, courriel,
   idsadvr), à ouvrir dans Excel : `python photos_papyrus.py --apply --csv-logs`.
+- Avec `--rapport-nonphoto-prof`, le script liste aussi les **fiches Papyrus
+  qui n'ont aucun dossier dans l'archive** (donc pas de photo possible) : total
+  à l'écran, détail dans le `.log` et dans `logs/fiches_sans_photo_<date>.xlsx`
+  (nom, prénom, courriel, statut, fonction, uuid, remarque). La remarque signale
+  un dossier au même nom : **courriel à corriger**, ou **homonyme probable** s'il
+  a déjà donné sa photo à une autre fiche. Fiches Inactif exclues, sauf avec
+  `--inclure-inactifs`.
 - **Pas de photo** sur la fiche : elle est ajoutée. **Même photo** : rien n'est
   envoyé. **Autre image** (ancienne photo, ou image ajoutée à la main) : elle
   est remplacée par la photo officielle.
@@ -293,6 +301,88 @@ L'archive se règle dans le `.env` (`FICHIER_PHOTOS`, motif `*` accepté, la plu
 récente est prise) ou se donne dans la commande. Mêmes options, même `.env` et
 même verrou que les autres scripts. Le premier run, qui ajoute presque toutes
 les photos, prend 20 à 30 minutes ; les suivants, quelques minutes.
+
+---
+
+## 5. `fonctions_normalisees_papyrus.py` — fonction accordée selon le sexe
+
+Ce script applique le tableau des fonctions Synchro à deux champs :
+
+| `person.jobTitle` avant | `person.jobTitle` après | `UdeM.FonctionNormalisee` |
+|---|---|---|
+| Professeur.e agrégé.e (Plein temps géographique sous contrat) | Professeure agrégée (Plein temps géographique sous contrat) (F) / Professeur agrégé (Plein temps géographique sous contrat) (M) | Professeur.e agrégé.e |
+| Professeur.e sous octroi adjoint.e | Professeure sous octroi adjointe / Professeur sous octroi adjoint | Professeur.e adjoint.e |
+
+- `person.jobTitle` sert à l'affichage : la **fonction complète, accordée**
+  selon le sexe (table `FORMES_ACCORDEES`, colonne « affichage »).
+- `UdeM.FonctionNormalisee` sert à filtrer : le **rang court, non accordé**,
+  écrit même quand le sexe est inconnu (table `FONCTIONS_NORMALISEES`,
+  colonne « filtre »).
+
+> **Conflit avec la synchro** : `synchro_profs_papyrus.py` réécrit
+> `person.jobTitle` en forme inclusive et ajoutera son titre à côté du titre
+> accordé. Ce script le retire au passage suivant. Après une promotion, il
+> retire aussi l'ancienne fonction accordée. Il faut donc le lancer
+> **après** chaque synchro, tant que la synchro n'est pas adaptée.
+
+Les adresses de l'API SADVR et les chemins des fichiers du sexe se règlent
+dans le `.env` (`SADVR_URL_LISTE`, `SADVR_URL_INFO`, `FICHIER_CACHE_SEXE`,
+`FICHIER_SEXE_MANUEL`, voir `.env.example`). Sans les adresses, SADVR n'est
+pas interrogé : seuls le cache et le fichier manuel donnent le sexe.
+
+Le sexe vient de SADVR (Vitrine de la recherche), en deux temps :
+
+1. la liste `/id/individu` donne l'`idsadvr` à partir du **courriel** de la
+   fiche. Elle est lourde : elle est téléchargée **une seule fois** et gardée
+   dans `data/sadvr_individus_<date>.json` ;
+2. `/info/individu?idsadvr=…` donne le `sexe` (`M` ou `F`). Chaque réponse est
+   gardée dans `data/sadvr_sexe.csv` : une personne n'est interrogée qu'une
+   fois, et le script continue de marcher quand SADVR ne répondra plus.
+   **Ne pas supprimer ce fichier.**
+
+Règles :
+
+- **`UdeM.FonctionNormalisee`** : seuls quatre rangs existent : titulaire,
+  agrégé.e, associé.e, adjoint.e. « Plein temps géographique sous contrat »,
+  « sous octroi », « de formation pratique » et « / chercheur.e » sont retirés.
+- **Forme de la fonction dans `person.jobTitle`**, par ordre de priorité :
+  1. **fichier manuel** `data/sexe_manuel.csv` (colonnes `courriel;sexe`) :
+     `F`, `M`, ou `X` pour garder la forme inclusive (ex. personne non binaire) ;
+  2. **fonction déjà accordée sur la fiche** : c'est un choix, **jamais
+     écrasé** ; seule la fonction suit une promotion ;
+  3. **sexe SADVR** ;
+  4. **inconnu** : `person.jobTitle` n'est pas touché (FonctionNormalisee, oui).
+- Une forme inclusive choisie ne peut **pas** être reconnue sur la fiche (la
+  synchro écrit aussi cette forme) : pour la garder, mettre `X` dans le
+  fichier manuel.
+- Les autres titres de `person.jobTitle` (Vice-doyen.ne, titres saisis à la
+  main) sont gardés tels quels. Une fiche sans titre qui donne un rang n'est
+  pas touchée. Les titres inconnus sont listés dans le résumé.
+- Fiche `Inactif` : traitée seulement si la forme est connue.
+- **Rapport des fonctions non traitées**, à la fin du journal : les fonctions
+  absentes des listes de normalisation et d'accord (inconnues, ex. saisies à
+  la main), puis celles connues de la Synchro mais sans forme normalisée ou
+  accordée (ex. Vice-doyen.ne). Pour chacune : le nombre de fiches, et dans
+  le `.log` quelques courriels en exemple. Pour qu'une fonction soit traitée,
+  l'ajouter à `FONCTIONS_NORMALISEES` et à `FORMES_ACCORDEES`.
+- Avec `--csv-logs`, les fiches au sexe inconnu sont écrites dans
+  `logs/fonctions_sexe_inconnu_<date>.csv`, au format du fichier manuel,
+  prêtes à compléter.
+- `--rafraichir-sadvr` retélécharge la liste (nouvelles personnes) et
+  redemande le sexe de ceux qui n'en avaient pas. À faire tant que SADVR répond.
+
+```bash
+python fonctions_normalisees_papyrus.py                         # simulation (remplit déjà le cache SADVR)
+python fonctions_normalisees_papyrus.py --apply --limit 5       # essai réel sur 5 fiches
+python fonctions_normalisees_papyrus.py --apply --csv-logs
+python fonctions_normalisees_papyrus.py --apply --rafraichir-sadvr
+```
+
+Le champ `UdeM.FonctionNormalisee` doit exister dans le registre des
+métadonnées de DSpace : sinon le script s'arrête sans rien faire. Le premier
+run interroge SADVR pour chaque fiche (environ 10 minutes pour 2 000
+fiches) ; les suivants n'utilisent que le cache. Mêmes options, même `.env` et
+même verrou que les autres scripts.
 
 ---
 
