@@ -21,8 +21,10 @@ data/) donne l'idsadvr par courriel, puis /info/individu donne le sexe.
 Chaque réponse est gardée dans le cache : SADVR n'est interrogé qu'une fois
 par personne, et le script fonctionne encore quand SADVR ne répond plus.
 
-À lancer après synchro_profs_papyrus.py : celle-ci réécrit person.jobTitle en
-forme inclusive, ce script la remplace par la forme accordée.
+À lancer après synchro_profs_papyrus.py : la synchro garde le genre déjà
+présent sur la fiche (aussi après un changement de fonction), mais écrit la
+forme inclusive sur une fiche nouvelle ou pas encore accordée ; ce script
+l'accorde.
 
 Usage:
     python fonctions_normalisees_papyrus.py                      # simulation
@@ -73,6 +75,7 @@ from synchro_profs_papyrus import (
     NB_TENTATIVES_MAX,
     UTILISATEUR_PAR_DEFAUT,
     VALEUR_STATUT_INACTIF,
+    FORMES_ACCORDEES,
     DSpaceClient,
     acquerir_verrou,
     configurer_journalisation,
@@ -114,32 +117,8 @@ MAX_ERREURS_SADVR_CONSECUTIVES = 10
 # table n'est pas traitée et figure dans le rapport de fin de journal.
 # =============================================================================
 
-# Colonne « affichage person.jobTitle » : fonction -> (féminin, masculin).
-FORMES_ACCORDEES = {
-    "Professeur.e agrégé.e (Plein temps géographique sous contrat)":
-        ("Professeure agrégée (Plein temps géographique sous contrat)",
-         "Professeur agrégé (Plein temps géographique sous contrat)"),
-    "Professeur.e titulaire (Plein temps géographique sous contrat)":
-        ("Professeure titulaire (Plein temps géographique sous contrat)",
-         "Professeur titulaire (Plein temps géographique sous contrat)"),
-    "Professeur.e sous octroi titulaire": ("Professeure sous octroi titulaire", "Professeur sous octroi titulaire"),
-    "Professeur.e associé.e": ("Professeure associée", "Professeur associé"),
-    "Professeur.e de formation pratique titulaire":
-        ("Professeure de formation pratique titulaire", "Professeur de formation pratique titulaire"),
-    "Professeur.e sous octroi adjoint.e": ("Professeure sous octroi adjointe", "Professeur sous octroi adjoint"),
-    "Professeur.e adjoint.e": ("Professeure adjointe", "Professeur adjoint"),
-    "Professeur.e agrégé.e": ("Professeure agrégée", "Professeur agrégé"),
-    "Professeur.e de formation pratique agrégé.e":
-        ("Professeure de formation pratique agrégée", "Professeur de formation pratique agrégé"),
-    "Professeur.e sous octroi agrégé.e": ("Professeure sous octroi agrégée", "Professeur sous octroi agrégé"),
-    "Professeur.e titulaire": ("Professeure titulaire", "Professeur titulaire"),
-    "Professeur.e / chercheur.e adjoint.e": ("Professeure / chercheure adjointe", "Professeur / chercheur adjoint"),
-    "Professeur.e / chercheur.e agrégé.e": ("Professeure / chercheure agrégée", "Professeur / chercheur agrégé"),
-    "Professeur.e / chercheur.e titulaire":
-        ("Professeure / chercheure titulaire", "Professeur / chercheur titulaire"),
-    # Hors Synchro (saisies à la main)
-    "Professeur.e": ("Professeure", "Professeur"),
-}
+# Colonne « affichage person.jobTitle » : FORMES_ACCORDEES, dans
+# synchro_profs_papyrus.py (la synchro garde aussi le genre de la fiche).
 
 # Colonne « filtre UdeM.FonctionNormalisee » : fonction -> rang court non accordé.
 FONCTIONS_NORMALISEES = {
