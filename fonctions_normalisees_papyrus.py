@@ -10,10 +10,9 @@ Exemple : « Professeur.e agrégé.e (Plein temps géographique sous contrat) »
   -> FonctionNormalisee « Professeur.e agrégé.e ».
 
 Forme de la fonction dans person.jobTitle, par ordre de priorité :
-  1. fichier manuel (courriel;sexe) : F, M, ou X pour garder la forme inclusive ;
-  2. fonction déjà accordée sur la fiche : c'est un choix, jamais écrasé ;
-  3. sexe SADVR (cache local, puis API) ;
-  4. inconnue : person.jobTitle n'est pas touché (FonctionNormalisee, oui).
+  1. fonction déjà accordée sur la fiche : c'est un choix, jamais écrasé ;
+  2. sexe SADVR (cache local, puis API) ;
+  3. inconnue : person.jobTitle n'est pas touché (FonctionNormalisee, oui).
 Une fiche Inactif n'est traitée que si la forme est connue.
 
 Sexe SADVR : la liste /id/individu (téléchargée une fois, copie gardée dans
@@ -90,11 +89,9 @@ from extraire_professeurs import CSV_ENCODAGE, CSV_SEPARATEUR, normaliser_courri
 
 CHAMP_FONCTION_NORMALISEE = "UdeM.FonctionNormalisee"
 
-# --- Fichiers du sexe (données personnelles : dans data/, exclu de Git) ---
+# --- Cache du sexe (données personnelles : dans data/, exclu de Git) ---
 FICHIER_CACHE_SEXE = os.path.join(
     DOSSIER_SCRIPT, os.environ.get("FICHIER_CACHE_SEXE") or os.path.join("data", "sadvr_sexe.csv"))
-FICHIER_SEXE_MANUEL = os.path.join(
-    DOSSIER_SCRIPT, os.environ.get("FICHIER_SEXE_MANUEL") or os.path.join("data", "sexe_manuel.csv"))
 MOTIF_COPIE_LISTE = os.path.join(os.path.dirname(FICHIER_CACHE_SEXE), "sadvr_individus_*.json")
 COLONNES_CACHE = ["courriel", "idsadvr", "sexe", "date"]
 
@@ -140,10 +137,6 @@ FONCTIONS_NORMALISEES = {
 }
 
 SEXES = ("F", "M")  # ordre des paires de FORMES_ACCORDEES
-# Valeur du fichier manuel qui garde la forme inclusive (ex. personne non
-# binaire) : ce choix ne peut pas se lire sur la fiche, la synchro y écrit
-# aussi la forme inclusive.
-INCLUSIVE = "X"
 
 # =============================================================================
 # LIBELLÉS DU RAPPORT
@@ -252,8 +245,8 @@ def titres_a_jour(titres, index):
 
 
 def accorder(inclusive, forme):
-    """Fonction inclusive -> forme 'F' ou 'M' (inchangée pour INCLUSIVE)."""
-    return FORMES_ACCORDEES[inclusive][SEXES.index(forme)] if forme in SEXES else inclusive
+    """Fonction inclusive -> forme 'F' ou 'M'."""
+    return FORMES_ACCORDEES[inclusive][SEXES.index(forme)]
 
 
 def titres_accordes(titres, forme, index):
@@ -273,7 +266,7 @@ def rangs_de_la_fiche(titres, index):
 
 
 # =============================================================================
-# SEXE : FICHIER MANUEL, CACHE LOCAL ET API SADVR
+# SEXE : CACHE LOCAL ET API SADVR
 # =============================================================================
 
 def lire_csv_sexe(chemin):
@@ -287,18 +280,6 @@ def lire_csv_sexe(chemin):
             raise RuntimeError(f"{chemin} : colonnes « courriel » et « sexe » attendues "
                                f"(séparateur « {CSV_SEPARATEUR} »), trouvé {lignes.fieldnames}")
         return {normaliser_courriel(l["courriel"]): l for l in lignes if (l.get("courriel") or "").strip()}
-
-
-def lire_sexe_manuel(chemin):
-    """courriel -> 'F', 'M' ou INCLUSIVE. Une autre valeur est signalée et ignorée."""
-    manuel = {}
-    for courriel, ligne in lire_csv_sexe(chemin).items():
-        valeur = (ligne.get("sexe") or "").strip().upper()
-        if valeur in (*SEXES, INCLUSIVE):
-            manuel[courriel] = valeur
-        else:
-            LOG.warning(f"⚠ {chemin} : sexe invalide pour {courriel} (F, M ou {INCLUSIVE} attendu) — ignoré")
-    return manuel
 
 
 def verifier_cache_modifiable():
@@ -315,33 +296,23 @@ def normaliser_sexe(valeur):
 
 
 class SexesSADVR:
-    """Forme du fichier manuel, et sexe SADVR (cache local, puis API ; chaque
-    réponse de l'API est ajoutée au cache)."""
+    """Sexe SADVR (cache local, puis API ; chaque réponse de l'API est
+    ajoutée au cache)."""
 
-    def __init__(self, chemin_manuel, rafraichir):
+    def __init__(self, rafraichir):
         self.rafraichir = rafraichir
         self.session = requests.Session()
         self.session.headers["Accept"] = "application/json"
-        self.manuel = lire_sexe_manuel(chemin_manuel)
-        if self.manuel:
-            LOG.info(f"Fichier manuel : {chemin_manuel} ({len(self.manuel)} personne(s))")
         self.cache = lire_csv_sexe(FICHIER_CACHE_SEXE)
         if not (URL_SADVR_LISTE and URL_SADVR_INFO):
             LOG.warning("⚠ SADVR_URL_LISTE / SADVR_URL_INFO absents du .env : SADVR ne sera pas "
-                        "interrogé, seuls le cache et le fichier manuel donnent le sexe.")
+                        "interrogé, seul le cache donne le sexe.")
         self.idsadvr = None  # courriel -> idsadvr (None : courriel en double), chargé au besoin
         self.liste_chargee = False
         self.sadvr_hors_service = False
         self._erreurs_consecutives = 0
         self._dernier_appel = 0.0
         self.nb_appels = 0
-
-    def forme_manuelle(self, courriels):
-        """'F', 'M' ou INCLUSIVE si un des courriels est dans le fichier manuel, sinon ''."""
-        for courriel in map(normaliser_courriel, courriels):
-            if courriel in self.manuel:
-                return self.manuel[courriel]
-        return ""
 
     def sexe(self, courriels):
         """(sexe, 'sadvr') d'après le cache ou l'API, sinon ('', motif de MOTIFS_SEXE_INCONNU)."""
@@ -416,8 +387,8 @@ class SexesSADVR:
                 entrees = json.load(f).get("data") or []
             LOG.info(f"Liste SADVR : copie locale {copie} ({len(entrees)} personne(s))")
         if entrees is None:
-            LOG.warning("⚠ Aucune liste SADVR (ni en ligne ni en copie locale) : seuls le cache "
-                        "et le fichier manuel donnent le sexe.")
+            LOG.warning("⚠ Aucune liste SADVR (ni en ligne ni en copie locale) : seul le cache "
+                        "donne le sexe.")
             return
 
         self.idsadvr = {}
@@ -533,12 +504,9 @@ def noter_fonctions_non_traitees(item, titres, index, suivi):
 
 
 def forme_de_la_fiche(sexes, item, titres):
-    """(forme, source) : 'F', 'M' ou INCLUSIVE et 'manuel', 'fiche' ou 'sadvr' ;
+    """(forme, source) : 'F' ou 'M' et 'fiche' ou 'sadvr' ;
     sinon ('', motif de MOTIFS_SEXE_INCONNU)."""
     courriels = valeurs_du_champ(item, CHAMP_COURRIEL)
-    manuelle = sexes.forme_manuelle(courriels)
-    if manuelle:
-        return manuelle, "manuel"
     choisie = forme_choisie(titres)
     if choisie:
         return choisie, "fiche"
@@ -608,15 +576,13 @@ def afficher_resume(compteurs, suivi, sexes, appliquer):
     LOG.info(f"\nRésumé{verbe} : {compteurs['maj']} fiche(s) mise(s) à jour, {compteurs['a_jour']} déjà à jour, "
              f"{compteurs['erreur']} erreur(s)")
     forme = suivi["forme"]
-    LOG.info(f"  Forme de person.jobTitle — fichier manuel : {forme[('F', 'manuel')]} F, "
-             f"{forme[('M', 'manuel')]} M, {forme[(INCLUSIVE, 'manuel')]} inclusive ; "
-             f"déjà choisie sur la fiche : {forme[('F', 'fiche')]} F, {forme[('M', 'fiche')]} M ; "
+    LOG.info(f"  Forme de person.jobTitle — déjà choisie sur la fiche : {forme[('F', 'fiche')]} F, {forme[('M', 'fiche')]} M ; "
              f"SADVR : {forme[('F', 'sadvr')]} F, {forme[('M', 'sadvr')]} M")
     nb_inconnus = len(suivi["sexe_inconnu"])
     nb_inactifs = compteurs["inactif_sexe_inconnu"]
     LOG.info(f"  SEXE NON TROUVÉ : {nb_inconnus} prof(s) au total — {nb_inconnus - nb_inactifs} Actif "
              f"(FonctionNormalisee rempli, person.jobTitle pas accordé), {nb_inactifs} Inactif (pas touchées). "
-             f"À compléter dans le fichier manuel, voir --csv-logs :")
+             f"Liste : voir --csv-logs :")
     for motif, libelle in MOTIFS_SEXE_INCONNU.items():
         if suivi["motifs"][motif]:
             LOG.info(f"    {suivi['motifs'][motif]} : {libelle}")
@@ -651,21 +617,20 @@ def afficher_rapport_fonctions(suivi):
 
 
 def extraire_sexe_inconnu(fiches):
-    """CSV horodaté (logs/) des fiches au sexe inconnu, au format du fichier manuel."""
+    """CSV horodaté (logs/) des fiches au sexe inconnu."""
     chemin = os.path.join(DOSSIER_LOGS, f"fonctions_sexe_inconnu_{datetime.now():%Y%m%d_%H%M%S}.csv")
     os.makedirs(DOSSIER_LOGS, exist_ok=True)
     with open(chemin, "w", newline="", encoding=CSV_ENCODAGE) as f:
         writer = csv.writer(f, delimiter=CSV_SEPARATEUR)
-        writer.writerow(["courriel", "sexe", "nom", "prenom", "statut", "fonction", "motif", "uuid"])
+        writer.writerow(["courriel", "nom", "prenom", "statut", "fonction", "motif", "uuid"])
         for item, motif in fiches:
             writer.writerow([
-                ", ".join(valeurs_du_champ(item, CHAMP_COURRIEL)), "",
+                ", ".join(valeurs_du_champ(item, CHAMP_COURRIEL)),
                 " ".join(valeurs_du_champ(item, CHAMP_NOM)), " ".join(valeurs_du_champ(item, CHAMP_PRENOM)),
                 ", ".join(valeurs_du_champ(item, CHAMP_STATUT)), " | ".join(valeurs_du_champ(item, CHAMP_FONCTION)),
                 MOTIFS_SEXE_INCONNU.get(motif, motif), item.get("uuid", ""),
             ])
-    LOG.info(f"Extrait des {len(fiches)} fiche(s) sans sexe connu : {chemin} "
-             f"(remplir la colonne sexe et copier les lignes dans le fichier manuel)")
+    LOG.info(f"Extrait des {len(fiches)} fiche(s) sans sexe connu : {chemin}")
 
 
 # =============================================================================
@@ -691,9 +656,6 @@ def analyser_arguments():
     parser.add_argument("--rafraichir-sadvr", action="store_true",
                         help="Retélécharge la liste SADVR et redemande le sexe des personnes qui n'en "
                              "avaient pas (sinon : copie locale de la liste et cache)")
-    parser.add_argument("--sexe-manuel", metavar="FICHIER.csv", default=FICHIER_SEXE_MANUEL,
-                        help="Fichier courriel;sexe (F, M ou X) qui passe avant tout (défaut : "
-                             "FICHIER_SEXE_MANUEL du .env, sinon data/sexe_manuel.csv s'il existe)")
     parser.add_argument("--csv-logs", action="store_true",
                         help="Écrit les fiches sans sexe connu dans logs/fonctions_sexe_inconnu_<date>.csv")
     parser.add_argument("--log-file", metavar="FICHIER.log",
@@ -724,9 +686,9 @@ def executer(args):
                   f"dans Excel. Le fermer, puis relancer. Rien n'a été fait.")
         return CODE_SORTIE_ERREUR_FATALE
     try:
-        sexes = SexesSADVR(args.sexe_manuel, args.rafraichir_sadvr)
+        sexes = SexesSADVR(args.rafraichir_sadvr)
     except Exception as e:
-        LOG.error(f"Lecture du cache ou du fichier manuel impossible : {e}")
+        LOG.error(f"Lecture du cache impossible : {e}")
         return CODE_SORTIE_ERREUR_FATALE
     index = indexer_titres()
 

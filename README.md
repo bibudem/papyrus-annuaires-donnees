@@ -329,10 +329,10 @@ Ce script applique le tableau des fonctions Synchro à deux champs :
 > `FORMES_ACCORDEES` est dans `synchro_profs_papyrus.py`, commune aux deux
 > scripts.
 
-Les adresses de l'API SADVR et les chemins des fichiers du sexe se règlent
-dans le `.env` (`SADVR_URL_LISTE`, `SADVR_URL_INFO`, `FICHIER_CACHE_SEXE`,
-`FICHIER_SEXE_MANUEL`, voir `.env.example`). Sans les adresses, SADVR n'est
-pas interrogé : seuls le cache et le fichier manuel donnent le sexe.
+Les adresses de l'API SADVR et le chemin du cache du sexe se règlent dans le
+`.env` (`SADVR_URL_LISTE`, `SADVR_URL_INFO`, `FICHIER_CACHE_SEXE`, voir
+`.env.example`). Sans les adresses, SADVR n'est pas interrogé : seul le cache
+donne le sexe.
 
 Le sexe vient de SADVR (Vitrine de la recherche), en deux temps :
 
@@ -350,15 +350,12 @@ Règles :
   agrégé.e, associé.e, adjoint.e. « Plein temps géographique sous contrat »,
   « sous octroi », « de formation pratique » et « / chercheur.e » sont retirés.
 - **Forme de la fonction dans `person.jobTitle`**, par ordre de priorité :
-  1. **fichier manuel** `data/sexe_manuel.csv` (colonnes `courriel;sexe`) :
-     `F`, `M`, ou `X` pour garder la forme inclusive (ex. personne non binaire) ;
-  2. **fonction déjà accordée sur la fiche** : c'est un choix, **jamais
+  1. **fonction déjà accordée sur la fiche** : c'est un choix, **jamais
      écrasé** ; seule la fonction suit une promotion ;
-  3. **sexe SADVR** ;
-  4. **inconnu** : `person.jobTitle` n'est pas touché (FonctionNormalisee, oui).
-- Une forme inclusive choisie ne peut **pas** être reconnue sur la fiche (la
-  synchro écrit aussi cette forme) : pour la garder, mettre `X` dans le
-  fichier manuel.
+  2. **sexe SADVR** ;
+  3. **inconnu** : `person.jobTitle` n'est pas touché (FonctionNormalisee, oui).
+- Une forme inclusive ne peut **pas** être reconnue comme un choix (la
+  synchro écrit aussi cette forme) : elle est accordée d'après SADVR.
 - Les autres titres de `person.jobTitle` (Vice-doyen.ne, titres saisis à la
   main) sont gardés tels quels. Une fiche sans titre qui donne un rang n'est
   pas touchée. Les titres inconnus sont listés dans le résumé.
@@ -370,8 +367,7 @@ Règles :
   le `.log` quelques courriels en exemple. Pour qu'une fonction soit traitée,
   l'ajouter à `FONCTIONS_NORMALISEES` et à `FORMES_ACCORDEES`.
 - Avec `--csv-logs`, les fiches au sexe inconnu sont écrites dans
-  `logs/fonctions_sexe_inconnu_<date>.csv`, au format du fichier manuel,
-  prêtes à compléter.
+  `logs/fonctions_sexe_inconnu_<date>.csv`.
 - `--rafraichir-sadvr` retélécharge la liste (nouvelles personnes) et
   redemande le sexe de ceux qui n'en avaient pas. À faire tant que SADVR répond.
 
