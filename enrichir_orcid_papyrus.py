@@ -79,11 +79,6 @@ CHAMP_BIOGRAPHIE = "UdeM.DonneesORCID"
 
 # --- API publique ORCID ---
 URL_API_ORCID = "https://pub.orcid.org/v3.0"
-URL_JETON_ORCID = "https://orcid.org/oauth/token"
-# Jeton facultatif (identifiants « Public API » ORCID, dans le .env) : donne
-# des limites d'appel plus généreuses. Sans eux, l'accès anonyme suffit.
-ORCID_CLIENT_ID = os.environ.get("ORCID_CLIENT_ID") or None
-ORCID_CLIENT_SECRET = os.environ.get("ORCID_CLIENT_SECRET") or None
 # Pause minimale entre deux appels ORCID, pour rester bien sous les limites de
 # l'API (~5 appels/s, soit ~6 min pour 1 700 fiches).
 DELAI_ENTRE_APPELS_ORCID = 0.2
@@ -105,29 +100,13 @@ MOTIF_ORCID = re.compile(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]")
 
 class OrcidClient:
     """Lit la section « person » (biographie, mots-clés) d'un profil ORCID
-    via l'API publique, avec nouvelles tentatives sur les erreurs passagères."""
+    via l'API publique, en accès anonyme, avec nouvelles tentatives sur les
+    erreurs passagères."""
 
     def __init__(self):
         self.session = requests.Session()
         self.session.headers["Accept"] = "application/json"
         self._dernier_appel = 0.0
-
-    def se_connecter(self):
-        """Obtient un jeton « /read-public » si des identifiants ORCID sont
-        configurés ; sinon l'accès reste anonyme."""
-        if not (ORCID_CLIENT_ID and ORCID_CLIENT_SECRET):
-            LOG.debug("API ORCID : accès anonyme (ORCID_CLIENT_ID / ORCID_CLIENT_SECRET absents du .env)")
-            return
-        r = requests.post(
-            URL_JETON_ORCID,
-            data={"client_id": ORCID_CLIENT_ID, "client_secret": ORCID_CLIENT_SECRET,
-                  "grant_type": "client_credentials", "scope": "/read-public"},
-            headers={"Accept": "application/json"}, timeout=TIMEOUT_HTTP,
-        )
-        if r.status_code != 200:
-            raise RuntimeError(f"Échec d'obtention du jeton ORCID ({r.status_code}) : {r.text[:300]}")
-        self.session.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
-        LOG.debug("API ORCID : accès avec jeton /read-public")
 
     def _patienter(self):
         """Respecte DELAI_ENTRE_APPELS_ORCID depuis l'appel précédent."""
@@ -387,7 +366,6 @@ def executer(args):
     try:
         client.se_connecter(args.user, args.password)
         collection_uuid = args.collection or client.resoudre_collection(args.community)
-        orcid_client.se_connecter()
     except Exception as e:
         LOG.error(f"Erreur de connexion : {e}")
         return CODE_SORTIE_ERREUR_FATALE

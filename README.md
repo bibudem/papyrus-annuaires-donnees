@@ -247,10 +247,6 @@ suffit : les profils ORCID changent peu.
 À la fin, le résumé liste les ORCID introuvables, désactivés ou fusionnés
 dans un autre profil : l'ORCID de ces fiches est à vérifier.
 
-Facultatif : avec des identifiants « Public API » ORCID dans le `.env`
-(`ORCID_CLIENT_ID`, `ORCID_CLIENT_SECRET`), le script s'authentifie et a des
-limites d'appel plus généreuses. Sans eux, l'accès anonyme suffit.
-
 ---
 
 ## 4. `photos_papyrus.py` — photos des fiches

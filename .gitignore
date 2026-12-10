@@ -29,3 +29,7 @@ Thumbs.db
 
 # Verrou de synchronisation (--apply)
 .synchro_profs_papyrus.lock
+
+# Scripts exécutés seulement en local (pas sur le serveur ni sur GitHub)
+fonctions_normalisees_papyrus.py
+photos_papyrus.py
