@@ -595,16 +595,16 @@ def traiter_fiche(client, sexes, index, item, appliquer, suivi):
 
     # Forme lue sur tous les titres : un choix reste valable après une promotion.
     forme, source = forme_de_la_fiche(sexes, item, titres_fiche)
-    if not forme and VALEUR_STATUT_INACTIF in valeurs_du_champ(item, CHAMP_STATUT):
-        return "inactif_sexe_inconnu"
+    if not forme:
+        suivi["motifs"][source] += 1
+        suivi["sexe_inconnu"].append((item, source))
+        if VALEUR_STATUT_INACTIF in valeurs_du_champ(item, CHAMP_STATUT):
+            return "inactif_sexe_inconnu"
 
     changements = [(CHAMP_FONCTION_NORMALISEE, rangs)]
     if forme:
         suivi["forme"][(forme, source)] += 1
         changements.append((CHAMP_FONCTION, titres_accordes(titres, forme, index)))
-    else:
-        suivi["motifs"][source] += 1
-        suivi["sexe_inconnu"].append((item, source))
 
     operations = []
     for champ, valeurs in changements:
@@ -634,12 +634,14 @@ def afficher_resume(compteurs, suivi, sexes, appliquer):
              f"{forme[('M', 'manuel')]} M, {forme[(INCLUSIVE, 'manuel')]} inclusive ; "
              f"déjà choisie sur la fiche : {forme[('F', 'fiche')]} F, {forme[('M', 'fiche')]} M ; "
              f"SADVR : {forme[('F', 'sadvr')]} F, {forme[('M', 'sadvr')]} M")
-    LOG.info(f"  {len(suivi['sexe_inconnu'])} fiche(s) au sexe inconnu : FonctionNormalisee rempli, "
-             f"person.jobTitle pas accordé (à compléter dans le fichier manuel, voir --csv-logs) :")
+    nb_inconnus = len(suivi["sexe_inconnu"])
+    nb_inactifs = compteurs["inactif_sexe_inconnu"]
+    LOG.info(f"  SEXE NON TROUVÉ : {nb_inconnus} prof(s) au total — {nb_inconnus - nb_inactifs} Actif "
+             f"(FonctionNormalisee rempli, person.jobTitle pas accordé), {nb_inactifs} Inactif (pas touchées). "
+             f"À compléter dans le fichier manuel, voir --csv-logs :")
     for motif, libelle in MOTIFS_SEXE_INCONNU.items():
         if suivi["motifs"][motif]:
             LOG.info(f"    {suivi['motifs'][motif]} : {libelle}")
-    LOG.info(f"  {compteurs['inactif_sexe_inconnu']} fiche(s) Inactif au sexe inconnu (pas touchées)")
     LOG.info(f"  {compteurs['sans_fonction']} fiche(s) sans person.jobTitle (pas touchées)")
     LOG.info(f"  {compteurs['sans_rang']} fiche(s) sans titre qui donne un rang, ex. Vice-doyen.ne (pas touchées)")
     LOG.info(f"  {sexes.nb_appels} appel(s) à SADVR /info/individu ; cache : {FICHIER_CACHE_SEXE}")
