@@ -136,7 +136,6 @@ FONCTIONS_NORMALISEES = {
     "Professeur.e / chercheur.e adjoint.e": "Professeur.e adjoint.e",
     "Professeur.e / chercheur.e agrégé.e": "Professeur.e agrégé.e",
     "Professeur.e / chercheur.e titulaire": "Professeur.e titulaire",
-    # Hors Synchro (saisies à la main)
     "Professeur.e": "Professeur.e",
 }
 

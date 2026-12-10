@@ -319,11 +319,15 @@ Ce script applique le tableau des fonctions Synchro à deux champs :
   écrit même quand le sexe est inconnu (table `FONCTIONS_NORMALISEES`,
   colonne « filtre »).
 
-> **Conflit avec la synchro** : `synchro_profs_papyrus.py` réécrit
-> `person.jobTitle` en forme inclusive et ajoutera son titre à côté du titre
-> accordé. Ce script le retire au passage suivant. Après une promotion, il
-> retire aussi l'ancienne fonction accordée. Il faut donc le lancer
-> **après** chaque synchro, tant que la synchro n'est pas adaptée.
+> **Avec la synchro** : `synchro_profs_papyrus.py` **garde le genre** déjà
+> présent dans `person.jobTitle`. Si la fonction change (ex. promotion), la
+> nouvelle fonction est écrite en forme complète, au même genre
+> (« Professeure agrégée » -> « Professeure titulaire »). Une fonction absente
+> de `FORMES_ACCORDEES` (ex. Vice-doyen.ne) est écrite telle que dans la
+> Synchro. Une fiche nouvelle ou pas encore accordée reçoit la forme inclusive :
+> ce script l'accorde, il faut donc le lancer **après** la synchro. La table
+> `FORMES_ACCORDEES` est dans `synchro_profs_papyrus.py`, commune aux deux
+> scripts.
 
 Les adresses de l'API SADVR et les chemins des fichiers du sexe se règlent
 dans le `.env` (`SADVR_URL_LISTE`, `SADVR_URL_INFO`, `FICHIER_CACHE_SEXE`,
@@ -398,7 +402,7 @@ Le script peut tourner seul (par exemple chaque nuit). Pour éviter les dégâts
 | **50 erreurs de suite** (Papyrus en panne) | Abandonne le run |
 
 - Pour le **premier chargement** ou un test sur un petit fichier, ajoutez `--ignorer-seuils`.
-- Un fichier liste_personnel de plus de **2 jours** ou ORCID de plus de **30 jours** donne un avertissement.
+- Les fichiers liste_personnel et ORCID sont lus tels qu'indiqués dans le `.env` (`FICHIER_PERSONNEL`, `FICHIER_ORCID`), quel que soit leur âge.
 - **Journal** : tout le détail est dans `logs/` ; `--verbose` l'affiche aussi à l'écran.
 - **Codes de sortie** : `0` OK · `1` run abandonné · `2` terminé, à vérifier dans le journal · `3` une autre synchronisation tournait déjà.
 - **Liens retirés** : quand un prof change d'unité, le lien vers l'ancienne est retiré ; quand il passe `Inactif`, tous ses liens vers une unité sont retirés — même ceux ajoutés à la main. Pour l'éviter : `RETIRER_ANCIENNES_UNITES = False` ou `RETIRER_UNITE_SI_INACTIF = False`.

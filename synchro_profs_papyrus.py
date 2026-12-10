@@ -105,10 +105,6 @@ MOTIF_FICHIER_ORCID = "SynchroORCID_*.xlsx"
 # relatif part du dossier du script (pas du dossier courant).
 FICHIER_PERSONNEL_PAR_DEFAUT = os.environ.get("FICHIER_PERSONNEL") or os.path.join("data", MOTIF_FICHIER_PERSONNEL)
 FICHIER_ORCID_PAR_DEFAUT = os.environ.get("FICHIER_ORCID") or os.path.join("data", MOTIF_FICHIER_ORCID)
-# Au-delà de cet âge (en jours), le fichier est signalé comme périmé (export
-# non reçu ?) : le run se fait quand même, mais finit avec le code de sortie 2.
-AGE_MAX_FICHIER_PERSONNEL_JOURS = 2
-AGE_MAX_FICHIER_ORCID_JOURS = 30
 
 # --- Noms des champs de métadonnées DSpace pour un item "Person" ---
 CHAMP_TYPE_ENTITE = "dspace.entity.type"
@@ -624,6 +620,36 @@ CORRESPONDANCE_FONCTIONS = {
     "V-doyen(ne) recherche": "Vice-doyen.ne à la recherche",
 }
 
+# Fonction inclusive -> (féminin, masculin), colonne « affichage person.jobTitle »
+# du tableau des fonctions. Le genre déjà présent sur une fiche est gardé : voir
+# accorder_comme_la_fiche. Aussi utilisée par fonctions_normalisees_papyrus.py.
+# Une fonction absente de la table reste telle quelle (forme de la Synchro).
+FORMES_ACCORDEES = {
+    "Professeur.e agrégé.e (Plein temps géographique sous contrat)":
+        ("Professeure agrégée (Plein temps géographique sous contrat)",
+         "Professeur agrégé (Plein temps géographique sous contrat)"),
+    "Professeur.e titulaire (Plein temps géographique sous contrat)":
+        ("Professeure titulaire (Plein temps géographique sous contrat)",
+         "Professeur titulaire (Plein temps géographique sous contrat)"),
+    "Professeur.e sous octroi titulaire": ("Professeure sous octroi titulaire", "Professeur sous octroi titulaire"),
+    "Professeur.e associé.e": ("Professeure associée", "Professeur associé"),
+    "Professeur.e de formation pratique titulaire":
+        ("Professeure de formation pratique titulaire", "Professeur de formation pratique titulaire"),
+    "Professeur.e sous octroi adjoint.e": ("Professeure sous octroi adjointe", "Professeur sous octroi adjoint"),
+    "Professeur.e adjoint.e": ("Professeure adjointe", "Professeur adjoint"),
+    "Professeur.e agrégé.e": ("Professeure agrégée", "Professeur agrégé"),
+    "Professeur.e de formation pratique agrégé.e":
+        ("Professeure de formation pratique agrégée", "Professeur de formation pratique agrégé"),
+    "Professeur.e sous octroi agrégé.e": ("Professeure sous octroi agrégée", "Professeur sous octroi agrégé"),
+    "Professeur.e titulaire": ("Professeure titulaire", "Professeur titulaire"),
+    "Professeur.e / chercheur.e adjoint.e": ("Professeure / chercheure adjointe", "Professeur / chercheur adjoint"),
+    "Professeur.e / chercheur.e agrégé.e": ("Professeure / chercheure agrégée", "Professeur / chercheur agrégé"),
+    "Professeur.e / chercheur.e titulaire":
+        ("Professeure / chercheure titulaire", "Professeur / chercheur titulaire"),
+    # Hors Synchro (saisies à la main)
+    "Professeur.e": ("Professeure", "Professeur"),
+}
+
 
 # Titres de rang (fonctions Synchro) : un seul à la fois sur une fiche. Quand
 # la Synchro donne un de ces titres, il REMPLACE le titre de rang déjà sur la
@@ -648,11 +674,20 @@ FONCTIONS_DE_RANG = [
     "Professeur/chercheur titulaire",
 ]
 # Formes reconnues sur une fiche comme « titre de rang » : la forme Papyrus,
-# mais aussi les formes écrites par d'anciennes versions du script (titre
-# Synchro brut, ou avec seulement « (e) » -> « .e »), pour les remplacer aussi.
+# ses formes accordées (F/M), mais aussi les formes écrites par d'anciennes
+# versions du script (titre Synchro brut, ou avec seulement « (e) » -> « .e »),
+# pour les remplacer aussi.
 TITRES_DE_RANG = ({CORRESPONDANCE_FONCTIONS[f] for f in FONCTIONS_DE_RANG}
+                  | {forme for f in FONCTIONS_DE_RANG
+                     for forme in FORMES_ACCORDEES.get(CORRESPONDANCE_FONCTIONS[f], ())}
                   | set(FONCTIONS_DE_RANG)
                   | {f.replace("(e)", ".e") for f in FONCTIONS_DE_RANG})
+
+# Forme accordée -> 0 (féminin) ou 1 (masculin), pour lire le genre d'une fiche.
+# « Professeur associé » (aussi le titre brut de la Synchro) compte comme
+# masculin : il est gardé. fonctions_normalisees_papyrus.py le corrige d'après
+# SADVR s'il est porté par une femme.
+GENRE_DES_FORMES = {forme: i for paire in FORMES_ACCORDEES.values() for i, forme in enumerate(paire)}
 
 
 _fonctions_inconnues = set()  # pour ne signaler chaque fonction inconnue qu'une fois
@@ -682,6 +717,22 @@ def formater_fonction(statut):
         _fonctions_inconnues.add(statut)
         LOG.warning(f"⚠ Fonction absente de CORRESPONDANCE_FONCTIONS, envoyée telle quelle : '{statut}'")
     return statut.replace("(e)", ".e")
+
+
+def accorder_comme_la_fiche(titre, valeurs):
+    """Titre de la Synchro mis au genre déjà présent sur la fiche : si un des
+    titres de la fiche est une forme accordée (ex. « Professeure agrégée »),
+    la fonction de la Synchro prend le même genre, en forme complète (ex.
+    promotion -> « Professeure titulaire »). Sans genre sur la fiche (forme
+    inclusive, choisie ou pas encore accordée), ou pour une fonction absente
+    de FORMES_ACCORDEES, le titre reste celui de la Synchro."""
+    if titre not in FORMES_ACCORDEES:
+        return titre
+    for valeur in valeurs:
+        genre = GENRE_DES_FORMES.get(" ".join(unicodedata.normalize("NFC", valeur).split()))
+        if genre is not None:
+            return FORMES_ACCORDEES[titre][genre]
+    return titre
 
 
 def construire_metadonnees(nom, prenom, courriel, orcid, statut):
@@ -730,12 +781,16 @@ def operations_fonction(item_existant, titre):
     - titre de rang nouveau -> remplace le(s) titre(s) de rang de la fiche ;
       s'il n'y en a pas, il est ajouté à la suite. Les titres hors liste
       (saisis à la main) sont toujours gardés.
+    Le titre prend d'abord le genre déjà présent sur la fiche (voir
+    accorder_comme_la_fiche) : une fonction accordée n'est jamais remise en
+    forme inclusive.
     Retourne (operations, changements) ; changements liste les modifications
     pour le rapport du journal : ("remplace", ancien, titre), ("ajoute", None,
     titre) ou ("retire", ancien, None)."""
     if not titre:
         return [], []
     valeurs = [v.get("value", "") for v in item_existant.get("metadata", {}).get(CHAMP_FONCTION, [])]
+    titre = accorder_comme_la_fiche(titre, valeurs)
 
     if titre not in TITRES_DE_RANG:
         # Titre hors liste (ex. Vice-doyen.ne) : logique d'origine, le premier
@@ -1113,17 +1168,6 @@ def resoudre_fichier_entree(chemin, motif):
     return max(candidats, key=date_du_fichier)
 
 
-def verifier_fraicheur(chemin, age_max_jours, description):
-    """Avertit si le fichier est plus vieux que age_max_jours. Retourne True
-    s'il est périmé."""
-    age = (datetime.now() - date_du_fichier(chemin)).days
-    if age > age_max_jours:
-        LOG.warning(f"⚠ Fichier {description} périmé : '{chemin}' date de {age} jour(s) "
-                     f"(maximum {age_max_jours}) — export non reçu ?")
-        return True
-    return False
-
-
 def afficher_rapport_titres(appliquer):
     """Résume les changements de titre (CHAMP_FONCTION) du run, regroupés par
     changement, du plus fréquent au plus rare. Le détail par prof est dans le .log."""
@@ -1151,8 +1195,6 @@ def executer(args):
     args.fichier_txt = resoudre_fichier_entree(args.fichier_txt, MOTIF_FICHIER_PERSONNEL)
     args.excel = resoudre_fichier_entree(args.excel, MOTIF_FICHIER_ORCID)
     LOG.info(f"Fichiers : {args.fichier_txt} | {args.excel}")
-    fichiers_perimes = verifier_fraicheur(args.fichier_txt, AGE_MAX_FICHIER_PERSONNEL_JOURS, "liste_personnel")
-    fichiers_perimes |= verifier_fraicheur(args.excel, AGE_MAX_FICHIER_ORCID_JOURS, "ORCID")
 
     lignes = lire_lignes(args.fichier_txt)
     professeurs_bruts = filtrer_professeurs(lignes)
@@ -1294,7 +1336,7 @@ def executer(args):
         LOG.info("Mode simulation : rien n'a été écrit dans DSpace. Relance avec --apply pour appliquer.")
 
     if (compteurs["erreur"] or erreurs_departs or departs_echoues
-            or departs_bloques or arret_creations or fichiers_perimes):
+            or departs_bloques or arret_creations):
         if arret_erreurs:
             return CODE_SORTIE_ERREUR_FATALE
         return CODE_SORTIE_ERREURS_PARTIELLES
